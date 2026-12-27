@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Coastline AI plugin · dev host</title>
+    <style>
+      html, body { margin: 0; height: 100%; font: 13px system-ui, sans-serif; }
+      #app { display: flex; height: 100%; }
+      #map { flex: 1; }
+      #side { width: 300px; padding: 10px; border-left: 1px solid #ccc; overflow: auto; }
+      #side h3 { margin: 0 0 8px; }
+      #log { color: #555; white-space: pre-wrap; font-size: 12px; }
+      .cai label { display: block; margin-bottom: 8px; }
+      .cai select { width: 100%; }
+      .cai-buttons { display: flex; gap: 6px; }
+      .cai-error { color: #c00; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="map"></div>
+      <div id="side"><div id="panels"></div><hr /><div id="log"></div></div>
+    </div>
+    <script type="module" src="/src/dev/host.ts"></script>
+  </body>
+</html>
