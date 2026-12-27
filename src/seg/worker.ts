@@ -3,6 +3,10 @@
 import { AutoProcessor, RawImage, SamModel, Tensor, env } from '@huggingface/transformers'
 
 env.allowLocalModels = false
+// onnxruntime loads its WASM at runtime. transformers.js picks jsDelivr, which now answers 403 for
+// onnxruntime-web, so take the same version from unpkg (or VITE_ORT_WASM_PATH, with a trailing /).
+const ortWasm = env.backends.onnx.wasm
+if (ortWasm) ortWasm.wasmPaths = import.meta.env.VITE_ORT_WASM_PATH || `https://unpkg.com/onnxruntime-web@${__ORT_VERSION__}/dist/`
 
 type Req =
   | { id: number; type: 'encode'; model: string; gpuDtype?: 'fp32' | 'fp16'; key: number; width: number; height: number; data: Uint8ClampedArray }
