@@ -2,9 +2,22 @@
 // coastline preview. Enter adds the lines as ways, Escape cancels.
 import type { GeoJSONSource } from 'maplibre-gl'
 import type { EditorApi, LonLat } from './api'
-import { captureView, toLonLat, toPx, type Capture } from './seg/capture'
-import { decode, encode } from './seg/client'
-import { cleanMask, coastLines, expandPrompt, type Pt } from './seg/geom'
+import { getModel, type ModelInfo } from './models'
+import { captureBBox, captureView, toLonLat, toPx, type Capture } from './seg/capture'
+import { decode, encode, segmentAll } from './seg/client'
+import { bigWaterSeeds, cleanMask, coastLines, expandPrompt, type Pt } from './seg/geom'
+
+/** Ground metres per pixel of a Web Mercator image at zoom z and latitude lat. */
+export function gsdAt(lat: number, z: number) {
+  return (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (256 * 2 ** z)
+}
+
+/** Coarsest zoom whose pixel is at most `maxGsd` metres (a smaller image is faster, and the model was fine up to ~1 m). */
+export function zoomForGsd(lat: number, maxGsd: number, maxZoom: number) {
+  let z = 10
+  while (z < maxZoom && gsdAt(lat, z) > maxGsd) z++
+  return z
+}
 
 const SRC = 'coastline-ai-preview'
 const KEY = 1
@@ -40,6 +53,8 @@ export class Detect {
   }
 
   async start() {
+    const m = getModel()
+    if (m.kind === 'unet') return this.startUnet(m)
     const run = ++this.run
     this.clear()
     try {
@@ -64,6 +79,50 @@ export class Detect {
         redo: () => this.redo(),
       })
       this.set('ready', `${r.device} · ${r.ms} ms. Click on water, shift+click on land`)
+    } catch (e) {
+      if (run === this.run) this.fail(e)
+    }
+  }
+
+  /**
+   * Kind 'unet': no clicks. Capture the view at a zoom close to the training resolution, segment it
+   * in one go, and show the coastline. Enter adds it, Escape cancels.
+   */
+  private async startUnet(m: ModelInfo) {
+    const run = ++this.run
+    this.clear()
+    try {
+      const b = this.api.map.getBounds()
+      const lat = (b.getNorth() + b.getSouth()) / 2
+      const im = this.api.imagery()
+      const [, maxGsd] = m.gsd ?? [0.45, 1.0]
+      const z = zoomForGsd(lat, maxGsd * 0.9, im.maxzoom)
+      this.set('capturing', `reading the satellite image at z${z}…`)
+      const cap = await captureBBox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], z, im, 4096)
+      if (run !== this.run) return
+      const gsd = gsdAt(lat, cap.z)
+      if (gsd > maxGsd * 1.3) throw new Error(`the view is too big for U-Net (${gsd.toFixed(2)} m/px at z${cap.z}): zoom in`)
+      this.set('encoding', `U-Net on ${cap.width}×${cap.height} px, ${gsd.toFixed(2)} m/px…`)
+      const r = await segmentAll(cap.image, (loaded, total) =>
+        this.set('encoding', `downloading the U-Net ${Math.round((loaded / total) * 100)}%`),
+      )
+      if (run !== this.run) return
+      const minHole = Math.max(150, Math.round(r.width * r.height * 0.0006))
+      // keep only big water (the sea): the model can see roofs or shadows inland as water
+      const mask = cleanMask(r.water, r.width, r.height, bigWaterSeeds(r.water, r.width, r.height), minHole)
+      this.cap = cap
+      this.lines = coastLines(mask, r.width, r.height, 1.5, 40).map((l) => l.map((p) => toLonLat(cap, p)))
+      this.draw()
+      this.api.setMode({
+        id: 'coastline-ai:detect',
+        onClick: () => true,
+        onKey: (e) => {
+          if (e.key === 'Escape') return this.cancel(), true
+          if (e.key === 'Enter') return this.accept(), true
+          return false
+        },
+      })
+      this.set('ready', `${r.device} · ${r.ms} ms · ${gsd.toFixed(2)} m/px. ${this.lines.length} line(s). Enter to add, Esc to cancel`)
     } catch (e) {
       if (run === this.run) this.fail(e)
     }

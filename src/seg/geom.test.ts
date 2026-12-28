@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyLines, cleanMask, coastLines, cutAtBorder, mergeRegionLines, latToPx, lonToPx, maskToLines, mosaicLines, pxToLonLat, simplify, stitchLines } from './geom'
+import { bigWaterSeeds, classifyLines, cleanMask, coastLines, cutAtBorder, mergeRegionLines, latToPx, lonToPx, maskToLines, mosaicLines, pxToLonLat, simplify, stitchLines } from './geom'
 
 /** w x h mask, 1 where f(x, y) */
 function mask(w: number, h: number, f: (x: number, y: number) => boolean) {
@@ -165,5 +165,19 @@ describe('prompt context', () => {
     // a line that comes back near its start becomes a ring
     const ring = stitchLines([[[0, 0], [10, 0], [10, 10], [1, 1]]], 3, d)
     expect(ring[0][0]).toEqual(ring[0][ring[0].length - 1])
+  })
+})
+
+describe('bigWaterSeeds', () => {
+  it('keeps the big water region and drops a small one', () => {
+    const w = 10, h = 10
+    const m = new Uint8Array(w * h)
+    for (let y = 0; y < h; y++) for (let x = 0; x < 4; x++) m[y * w + x] = 1 // sea: 40 px on the left
+    for (let y = 5; y < 7; y++) for (let x = 7; x < 9; x++) m[y * w + x] = 1 // blob: 4 px
+    const seeds = bigWaterSeeds(m, w, h)
+    expect(seeds).toHaveLength(1)
+    const out = cleanMask(m, w, h, seeds, 0)
+    expect(out[0]).toBe(1)
+    expect(out[5 * w + 7]).toBe(0)
   })
 })

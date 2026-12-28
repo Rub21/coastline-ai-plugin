@@ -551,3 +551,38 @@ export function mosaicLines(regions: MaskRegion[], maxSide = 3000, tolPx = 1.5, 
     owner: px.map(([[x, y]]) => own[Math.min(H - 1, Math.max(0, Math.floor(y))) * W + Math.min(W - 1, Math.max(0, Math.floor(x)))]),
   }
 }
+
+/**
+ * One seed pixel in each big water region: regions with at least `frac` of the area of the biggest.
+ * With cleanMask(mask, w, h, seeds) this keeps the sea and drops smaller "water" blobs a model can
+ * see inland (roofs, shadows, parks).
+ */
+export function bigWaterSeeds(mask: ArrayLike<number>, w: number, h: number, frac = 0.25): Pt[] {
+  const n = w * h
+  const lab = new Int32Array(n)
+  const sizes: number[] = [0]
+  const first: number[] = [0]
+  const stack: number[] = []
+  for (let s = 0; s < n; s++) {
+    if (!mask[s] || lab[s]) continue
+    const id = sizes.length
+    let size = 0
+    lab[s] = id
+    stack.push(s)
+    while (stack.length) {
+      const i = stack.pop()!
+      size++
+      const x = i % w
+      if (x > 0 && mask[i - 1] && !lab[i - 1]) (lab[i - 1] = id), stack.push(i - 1)
+      if (x < w - 1 && mask[i + 1] && !lab[i + 1]) (lab[i + 1] = id), stack.push(i + 1)
+      if (i >= w && mask[i - w] && !lab[i - w]) (lab[i - w] = id), stack.push(i - w)
+      if (i + w < n && mask[i + w] && !lab[i + w]) (lab[i + w] = id), stack.push(i + w)
+    }
+    sizes.push(size)
+    first.push(s)
+  }
+  const max = Math.max(0, ...sizes)
+  const seeds: Pt[] = []
+  for (let id = 1; id < sizes.length; id++) if (sizes[id] >= frac * max) seeds.push([first[id] % w, Math.floor(first[id] / w)])
+  return seeds
+}

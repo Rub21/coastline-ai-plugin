@@ -1,16 +1,20 @@
 /// <reference lib="webworker" />
 // Runs SlimSAM (Segment Anything) in a web worker, so the map never freezes.
 import { AutoProcessor, RawImage, SamModel, Tensor, env } from '@huggingface/transformers'
+import { loadUnet, segment, setWasmPaths } from './unet'
 
 env.allowLocalModels = false
 // onnxruntime loads its WASM at runtime. transformers.js picks jsDelivr, which now answers 403 for
 // onnxruntime-web, so take the same version from unpkg (or VITE_ORT_WASM_PATH, with a trailing /).
 const ortWasm = env.backends.onnx.wasm
-if (ortWasm) ortWasm.wasmPaths = import.meta.env.VITE_ORT_WASM_PATH || `https://unpkg.com/onnxruntime-web@${__ORT_VERSION__}/dist/`
+const ORT_WASM = import.meta.env.VITE_ORT_WASM_PATH || `https://unpkg.com/onnxruntime-web@${__ORT_VERSION__}/dist/`
+if (ortWasm) ortWasm.wasmPaths = ORT_WASM
+setWasmPaths(ORT_WASM)
 
 type Req =
   | { id: number; type: 'encode'; model: string; gpuDtype?: 'fp32' | 'fp16'; key: number; width: number; height: number; data: Uint8ClampedArray }
   | { id: number; type: 'decode'; key: number; points: [number, number][]; labels: number[] }
+  | { id: number; type: 'segment'; url: string; width: number; height: number; data: Uint8ClampedArray }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let model: any = null
@@ -52,6 +56,13 @@ async function load(id: number, MODEL: string, gpuDtype: 'fp32' | 'fp16' = 'fp32
 self.onmessage = async (e: MessageEvent<Req>) => {
   const r = e.data
   try {
+    if (r.type === 'segment') {
+      const dev = await loadUnet(r.url, (loaded, total) => post({ id: r.id, type: 'progress', file: r.url, loaded, total }))
+      const t0 = performance.now()
+      const water = await segment(r.data, r.width, r.height)
+      post({ id: r.id, type: 'done', water, width: r.width, height: r.height, device: `${dev} · U-Net`, ms: Math.round(performance.now() - t0) }, [water.buffer])
+      return
+    }
     if (r.type === 'encode') {
       await load(r.id, r.model, r.gpuDtype)
       const t0 = performance.now()

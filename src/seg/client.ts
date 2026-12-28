@@ -1,5 +1,5 @@
 // Talks to the model worker with promises.
-import { getModel } from '../models'
+import { getModel, modelUrl } from '../models'
 import { pickMask } from './geom'
 
 type Progress = (loaded: number, total: number, file: string) => void
@@ -86,4 +86,15 @@ export async function decode(
   else for (let i = 1; i < d.count; i++) if (d.scores[i] > d.scores[best]) best = i
   const size = d.width * d.height
   return { mask: d.masks.subarray(best * size, (best + 1) * size), width: d.width, height: d.height, score: d.scores[best] }
+}
+
+/** Kind 'unet': water mask (1 = water) of the whole image, no prompts. */
+export function segmentAll(img: ImageData, progress?: Progress) {
+  const m = getModel()
+  const data = new Uint8ClampedArray(img.data)
+  return call<{ water: Uint8Array; width: number; height: number; device: string; ms: number }>(
+    { type: 'segment', url: modelUrl(m), width: img.width, height: img.height, data },
+    [data.buffer],
+    progress,
+  )
 }
